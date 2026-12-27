@@ -144,3 +144,18 @@ for (const [address,model] of [
         assert.doesNotMatch(calls[0].messages.find(m=>m.role==='system').content,/\bJSON\b|["']rows["']/i);
     });
 }
+
+test('commented closing think tags do not swallow story or npc_life and stray closers are stripped', async t => {
+    const { sceneText } = await import('../judge-format.js');
+    const sample = '<think>\n<think_nya>私密猫猫思考</think_nya>\n<!--</think>-->\n<game>二楼露台等待消息。</game>\n<npc_life>\n冯蒂妮｜地下截战｜拦截变异活体\n</npc_life>\n<!--FD-abcdef0123456789 略|旧判定 -->';
+    const cleaned = sceneText(sample);
+    assert.ok(cleaned.includes('二楼露台等待消息。'));
+    assert.ok(cleaned.includes('<npc_life>'));
+    assert.ok(cleaned.includes('冯蒂妮｜地下截战｜拦截变异活体'));
+    assert.doesNotMatch(cleaned, /私密猫猫思考|旧判定|<\/?think/i);
+
+    const lone = '正常正文<!--</think>-->后续正文';
+    const loneCleaned = sceneText(lone);
+    assert.equal(loneCleaned, '正常正文 后续正文');
+    assert.doesNotMatch(loneCleaned, /<\/?think/i);
+});

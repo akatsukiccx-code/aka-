@@ -4,8 +4,10 @@ export class JudgeConfigError extends Error {}
 
 export function sceneText(value) {
     return String(value ?? '')
+        .replace(/<!--\s*(<\/(?:think(?:_[^\s>\/]+)?|thinking|reasoning|analysis)\s*>)\s*-->/gi,'$1')
         .replace(/<!--[\s\S]*?(?:-->|$)/g,' ')
         .replace(/<(think(?:_[^\s>\/]+)?|thinking|reasoning|analysis|status_panel|updatevariable|script|style|output_format|system|instructions?)\b[^>]*>[\s\S]*?(?:<\/\1\s*>|$)/gi,' ')
+        .replace(/<\/(?:think(?:_[^\s>\/]+)?|thinking|reasoning|analysis)\s*>/gi,' ')
         .replace(/<\/?(?:game|content|story|narrative|response|main|html|body|div|span|summary|details|p|br|statusplaceholder)\b[^>]*>/gi,' ')
         .replace(/[ \t]+/g,' ').trim();
 }
