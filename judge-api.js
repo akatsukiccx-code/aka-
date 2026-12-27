@@ -63,9 +63,8 @@ export function checkCompletion(data, budget) {
 export function normalizeAddress(value) {
     let url;
     try { url = new URL(String(value).trim()); } catch { /* Checked below. */ }
-    const local = url && ['localhost','127.0.0.1','[::1]'].includes(url.hostname);
-    if (!url || !(url.protocol === 'https:' || (local && url.protocol === 'http:')) ||
-        url.username || url.password || url.search || url.hash) throw new JudgeConfigError('请填写 HTTPS 接口地址，本机服务也可使用 HTTP');
+    if (!url || !(url.protocol === 'https:' || url.protocol === 'http:') ||
+        url.username || url.password || url.search || url.hash) throw new JudgeConfigError('请填写有效的 HTTP 或 HTTPS 接口地址');
     const path = url.pathname.replace(/\/+$/, '').replace(/\/chat\/completions$/, '');
     return url.origin + (path || '/v1');
 }
@@ -106,7 +105,7 @@ export async function customJudge(ctx, settings, messages, signal, maxTokens = J
     const tokenField = /^(?:openai\/)?(?:gpt-5|o[134])(?:[-./]|$)/i.test(model) ? 'max_completion_tokens' : 'max_tokens';
     const official = officialDeepSeek(address);
     const native = official && briefDeepSeek(model);
-    const budget = judgeBudget(turn,['custom',address,model],maxTokens,official);
+    const budget = judgeBudget(turn,['custom',address,model],maxTokens,true);
     const response = await fetch('/api/backends/chat-completions/generate',{
         method:'POST', headers:ctx.getRequestHeaders(), signal, redirect:'error',
         body:JSON.stringify({chat_completion_source:native?'deepseek':'openai', reverse_proxy:address,

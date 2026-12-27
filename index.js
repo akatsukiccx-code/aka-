@@ -443,7 +443,7 @@ globalThis.FairDiceIndependentInterceptor = async function (requestChat, _contex
             const controller = new AbortController();
             judgeJob = controller;
             updateRerollButton();
-            const timeout = setTimeout(() => controller.abort('timeout'), 60000);
+            const timeout = setTimeout(() => controller.abort('timeout'), 90000);
             try {
                 log(mode + '：准备本楼裁判请求，正文等待裁定。');
                 const verdict = await judgeFloor(ctx, cfg, turn, standardNotes, controller.signal, log);
@@ -461,7 +461,7 @@ globalThis.FairDiceIndependentInterceptor = async function (requestChat, _contex
                     if (controller.signal.aborted && controller.signal.reason !== 'timeout') { abort(true); return; }
                     const known = error instanceof JudgeConfigError || error?.message === '所选酒馆连接不可用' || error?.message?.startsWith('此自定义地址');
                     let detail = known ? error.message : '连接未完成，请检查所选接口和模型';
-                    if (controller.signal.reason === 'timeout') detail = '等待超过 60 秒';
+                    if (controller.signal.reason === 'timeout') detail = '等待超过 90 秒';
                     log(mode + '失败：' + detail + '。本次正文已停止，本楼骰点保留，可重新生成。', 'error');
                     abort(true);
                     globalThis.toastr?.warning?.(detail + '。详情见公平骰运行日志。', '独立裁判失败，本次正文已停止');
@@ -797,7 +797,7 @@ function buildUI() {
             <p class="fd-help">关闭时随正文判定。开启后新楼额外请求一次裁判，同楼沿用结果。两种模式都会自动寻找预设的写作前判定步骤。</p>
             <div id="fd-judge-options" hidden><div class="fd-presets"><label for="fd-judge-profile">裁判 API</label><select id="fd-judge-profile"></select></div>
               <div id="fd-judge-fields" hidden>
-                <label>接口地址<input type="url" id="fd-judge-address" placeholder="https://example.com/v1" spellcheck="false"></label>
+                <label>接口地址<input type="url" id="fd-judge-address" placeholder="http(s)://example.com/v1" spellcheck="false"></label>
                 <label>模型名<input type="text" id="fd-judge-model" spellcheck="false"></label>
                 <label>API 密钥<input type="password" id="fd-judge-key" autocomplete="off" placeholder="仅保存在当前标签页"></label>
                 <small id="fd-key-status" role="status"></small>

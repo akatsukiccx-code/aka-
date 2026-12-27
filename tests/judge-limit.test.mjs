@@ -7,8 +7,9 @@ const official = 'https://api.deepseek.com';
 const hosts = [
     [official, 'deepseek-flash', 'deepseek', 4096],
     [official + '/v1/chat/completions', 'deepseek-v4-pro', 'deepseek', 4096],
-    [official + '.example.invalid', 'deepseek-flash', 'openai', 1024],
-    ['https://api.openai.com/v1', 'gpt-4o-mini', 'openai', 1024],
+    [official + '.example.invalid', 'deepseek-flash', 'openai', 4096],
+    ['https://api.openai.com/v1', 'gpt-4o-mini', 'openai', 4096],
+    ['http://45.159.50.67:2048/v1', 'gemini3.8f', 'openai', 4096],
 ];
 
 function floor(token) {
@@ -110,7 +111,7 @@ test('the next player message does not inherit a truncated floor’s budget', as
     await assert.rejects(judge(floor('first')), /长度上限/);
     ctx.chat.push({is_user:true,mes:'我继续修计分器。'});
     await judge(floor('second'));
-    assert.deepEqual(calls.map(b=>b.max_tokens),[1024,1024]);
+    assert.deepEqual(calls.map(b=>b.max_tokens),[4096,4096]);
 });
 
 test('a profile returning a valid-looking but truncated verdict cannot lock the floor', async () => {

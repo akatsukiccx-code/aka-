@@ -63,7 +63,7 @@ test('one complete game wrapper or code fence around a verdict is harmless', asy
     assert.equal(calls.length,2);
 });
 
-test('story prose and mixed responses never count as a verdict or a skip and do not retry', async t => {
+test('story prose and mixed responses trigger one corrective retry and never count as a verdict or skip', async t => {
     const {calls,judge,turn} = fixture(t);
     const before = [...turn.dice];
     for (const reply of [
@@ -72,7 +72,7 @@ test('story prose and mixed responses never count as a verdict or a skip and do 
     ]) {
         const previous = calls.length;
         await assert.rejects(judge(reply),JudgeConfigError,reply);
-        assert.equal(calls.length,previous+1);
+        assert.equal(calls.length,previous+2);
         assert.equal(turn.verdict,undefined);
         assert.deepEqual(turn.dice,before);
     }
@@ -84,23 +84,51 @@ test('a ten-die floor rejects a 25th row even when the extra conditions spend no
     const excessive = [line,...Array(24).fill('?1败:'+line)];
     await assert.rejects(judge(rows(...excessive)),/25 行.*24 行/);
     await assert.rejects(judge(excessive.join('\n')),/25 行.*24 行/);
+    assert.equal(calls.length,4);
+});
+
+test('empty rows or malformed format auto-retries once with correction while preserving original dice', async t => {
+    const ctx = {
+        extensionSettings:{}, getRequestHeaders:()=>({}),
+        getCharacterCardFields:()=>({description:'A'.repeat(260) + '【公平骰独立裁判硬锚点】场外行动必须单列检定' + 'B'.repeat(260)}),
+        chat:[{is_user:true,mes:'我试着修好计分器。'}],
+    };
+    const cfg = {judgeRoute:'custom', judgeAddress:'http://45.159.50.67:2048/v1', judgeModel:'gemini3.8f'};
+    const dice = [37,14,82,69,3,27,11,90,55,63];
+    const turn = {token:'retry01',die:dice[0],dice,events:{items:[],order:[]},reactions:{items:[],order:[]}};
+    const calls = [];
+    const saved = globalThis.fetch;
+    globalThis.fetch = async (path, options) => {
+        const body = JSON.parse(options.body);
+        calls.push(body);
+        const content = calls.length === 1 ? rows() : '1. 行|中等|顺风|*|' + '修好计分器／依据充分'.repeat(20);
+        return Response.json({choices:[{finish_reason:'stop',message:{content}}]});
+    };
+    t.after(()=>{ globalThis.fetch = saved; });
+    const logs = [];
+    const verdict = await judgeFloor(ctx,cfg,turn,new Set(),new AbortController().signal,msg=>logs.push(msg));
     assert.equal(calls.length,2);
+    assert.equal(calls[0].reverse_proxy,'http://45.159.50.67:2048/v1');
+    assert.equal(calls[0].max_tokens,4096);
+    assert.match(calls[0].messages[1].content,/【公平骰独立裁判硬锚点】场外行动必须单列检定/);
+    assert.match(calls[1].messages.at(-1).content,/未通过核验/);
+    assert.match(verdict[0],/37 ≤ 65，成功/);
+    assert.deepEqual(turn.dice,dice);
+    assert.ok(logs.some(m=>m.includes('自动打回重判 1 次')));
 });
 
 test('a valid retry after a bad wrapper preserves the original roll without accepting incomplete JSON', async t=>{
     const {calls,judge,turn}=fixture(t);
     await assert.rejects(judge(game(story)),/游戏正文/);
-    for(const record of [rows(''),rows(line+'\n'+line),rows(null),rows(line).slice(0,-1),
+    for(const record of [rows(),rows(''),rows(line+'\n'+line),rows(null),rows(line).slice(0,-1),
         JSON.stringify({rows:[line],game:story}),game(line)+game(line),'<game>'+line]){
         await assert.rejects(judge(record),JudgeConfigError);
     }
-    assert.equal(calls.length,8);
+    assert.equal(calls.length,18);
     assert.equal(turn.die,37);
-    const empty=await judge(rows());
-    assert.match(empty[0],/本轮无需判定/);
     const verdict=await judge(game(fence(rows(line))));
     assert.match(verdict[0],/37 ≤ 50，成功/);
-    assert.equal(calls.length,10);
+    assert.equal(calls.length,19);
     assert.ok(calls.every(c=>c.max_tokens===4096));
 });
 

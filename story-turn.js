@@ -96,6 +96,17 @@ const judgeWorlds = new Set(['现实', '一般', '严格阶位']);
 const judgeDifficulties = new Set(['很容易', '容易', '一般', '困难', '极难', '客观不可能']);
 const judgeModifiers = new Set(['不利', '中性', '有利']);
 const judgeThresholdHint = /^(?:(?:成功)?阈值[:=]?)?\d{1,3}(?:\s*[-~～]\s*\d{1,3})?%?$|^(?:[1-9]\d?|100)人$|^无$/u;
+const worldAliases = {写实:'现实',低魔:'现实',现代:'现实',普通:'一般',常规:'一般',默认:'一般',严格:'严格阶位',高阶:'严格阶位',阶位:'严格阶位'};
+const difficultyAliases = {极易:'很容易',极容易:'很容易',非常简单:'很容易',简单:'容易',较易:'容易',轻松:'容易',中等:'一般',普通:'一般',常规:'一般',正常:'一般',较难:'困难',偏难:'困难',棘手:'困难',极困难:'极难',非常难:'极难',几乎不可能:'极难',不可能:'客观不可能',绝对不可能:'客观不可能'};
+const modifierAliases = {偏不利:'不利',逆风:'不利',劣势:'不利',无:'中性',正常:'中性',普通:'中性',均衡:'中性',平:'中性',无修正:'中性',偏有利:'有利',顺风:'有利',优势:'有利'};
+const relativeAliases = {绝对劣势:'明显劣势',极大劣势:'明显劣势',极劣:'明显劣势',略劣:'劣势',偏弱:'劣势',弱势:'劣势',均势:'相当',势均力敌:'相当',持平:'相当',旗鼓相当:'相当',略优:'优势',偏强:'优势',占优:'优势',绝对优势:'明显优势',极大优势:'明显优势',碾压:'明显优势'};
+
+function mapFieldAlias(raw, table) {
+    const clean = String(raw ?? '').normalize('NFKC').replace(/\s+/g, '');
+    const m = /^([^\d+\-()%]+?)((?:\([+-]?\d+%?\)|[+-]?\d+%?)?)$/.exec(clean);
+    if (!m || !Object.hasOwn(table, m[1])) return raw;
+    return table[m[1]] + (m[2] || '');
+}
 
 function fieldHead(raw) {
     const m = /^([^\d+\-()%]+?)(?:\(([+-]?\d+)%?\)|([+-]?\d+)%?)?$/.exec(String(raw ?? '').normalize('NFKC').replace(/\s+/g, ''));
@@ -105,40 +116,66 @@ function fieldHead(raw) {
 function normalizeLocalJudgeFields(kind, fields) {
     const expected = kind === '战' ? 7 : kind === '行' ? 5 : (kind === '事' || kind === '人') ? 4 : 2;
     let out = [...fields];
-    while (out.length > expected && out[out.length - 1] === '') out.pop();
-    if (out.length <= expected) return {fields: out, repaired: out.length !== fields.length};
-    if (kind === '行' || kind === '战') {
-        const star = out.indexOf('*');
-        if (star === expected - 2) {
-            const merged = out.slice(expected - 1).filter(Boolean).join('／');
-            return {fields: [...out.slice(0, expected - 1), merged], repaired: true};
-        }
-        if (kind === '行' && star === 4 && out.length >= 6) {
-            const fact = out.slice(5).filter(Boolean).join('／');
-            const f1 = fieldHead(out[1]), f2 = fieldHead(out[2]), f3 = fieldHead(out[3]);
-            if (judgeWorlds.has(out[1]) && judgeDifficulties.has(f2) && judgeModifiers.has(f3)) {
-                return {fields: ['行', out[2], out[3], '*', fact], repaired: true};
+    let repaired = false;
+    while (out.length > expected && out[out.length - 1] === '') { out.pop(); repaired = true; }
+    if (out.length > expected) {
+        if (kind === '行' || kind === '战') {
+            const star = out.indexOf('*');
+            if (star === expected - 2) {
+                const merged = out.slice(expected - 1).filter(Boolean).join('／');
+                out = [...out.slice(0, expected - 1), merged];
+                repaired = true;
+            } else if (kind === '行' && star === 4 && out.length >= 6) {
+                const fact = out.slice(5).filter(Boolean).join('／');
+                const w1 = mapFieldAlias(out[1], worldAliases);
+                const f1 = fieldHead(mapFieldAlias(out[1], difficultyAliases));
+                const f2 = fieldHead(mapFieldAlias(out[2], difficultyAliases));
+                const m2 = fieldHead(mapFieldAlias(out[2], modifierAliases));
+                const m3 = fieldHead(mapFieldAlias(out[3], modifierAliases));
+                if (judgeWorlds.has(w1) && judgeDifficulties.has(f2) && judgeModifiers.has(m3)) {
+                    out = ['行', out[2], out[3], '*', fact];
+                    repaired = true;
+                } else if (judgeDifficulties.has(f1) && judgeModifiers.has(m2)) {
+                    const extra = out[3].normalize('NFKC').trim();
+                    const merged = !extra || judgeThresholdHint.test(extra) ? fact : (fact ? out[3] + '／' + fact : out[3]);
+                    out = ['行', out[1], out[2], '*', merged];
+                    repaired = true;
+                } else if (!judgeDifficulties.has(f1) && judgeDifficulties.has(f2) && judgeModifiers.has(m3)) {
+                    const combined = out[1] ? (fact ? out[1] + '：' + fact : out[1]) : fact;
+                    out = ['行', out[2], out[3], '*', combined];
+                    repaired = true;
+                }
+            } else if (kind === '战' && star === 6 && out.length >= 8 && judgeThresholdHint.test(out[5].normalize('NFKC').trim())) {
+                const fact = out.slice(7).filter(Boolean).join('／');
+                out = ['战', out[1], out[2], out[3], out[4], '*', fact];
+                repaired = true;
             }
-            if (judgeDifficulties.has(f1) && judgeModifiers.has(f2)) {
-                const extra = out[3].normalize('NFKC').trim();
-                const merged = !extra || judgeThresholdHint.test(extra) ? fact : (fact ? out[3] + '／' + fact : out[3]);
-                return {fields: ['行', out[1], out[2], '*', merged], repaired: true};
-            }
-            if (!judgeDifficulties.has(f1) && judgeDifficulties.has(f2) && judgeModifiers.has(f3)) {
-                const combined = out[1] ? (fact ? out[1] + '：' + fact : out[1]) : fact;
-                return {fields: ['行', out[2], out[3], '*', combined], repaired: true};
-            }
+        } else if ((kind === '事' || kind === '人') && out[2] === '*') {
+            out = [out[0], out[1], '*', out.slice(3).filter(Boolean).join('／')];
+            repaired = true;
+        } else if (kind === '略' || kind === '缓') {
+            out = [out[0], out.slice(1).filter(Boolean).join('／')];
+            repaired = true;
         }
-        if (kind === '战' && star === 6 && out.length >= 8 && judgeThresholdHint.test(out[5].normalize('NFKC').trim())) {
-            const fact = out.slice(7).filter(Boolean).join('／');
-            return {fields: ['战', out[1], out[2], out[3], out[4], '*', fact], repaired: true};
-        }
-    } else if ((kind === '事' || kind === '人') && out[2] === '*') {
-        return {fields: [out[0], out[1], '*', out.slice(3).filter(Boolean).join('／')], repaired: true};
-    } else if (kind === '略' || kind === '缓') {
-        return {fields: [out[0], out.slice(1).filter(Boolean).join('／')], repaired: true};
     }
-    return {fields: out, repaired: out.length !== fields.length};
+    let aliased = false;
+    if (kind === '行' && out.length === 5) {
+        const d = mapFieldAlias(out[1], difficultyAliases);
+        const m = mapFieldAlias(out[2], modifierAliases);
+        if (d !== out[1] || m !== out[2]) { out[1] = d; out[2] = m; aliased = true; }
+    } else if (kind === '战' && out.length === 7) {
+        const w = mapFieldAlias(out[1], worldAliases);
+        const r = mapFieldAlias(out[2], relativeAliases);
+        const m = mapFieldAlias(out[3], modifierAliases);
+        if (w !== out[1] || r !== out[2] || m !== out[3]) { out[1] = w; out[2] = r; out[3] = m; aliased = true; }
+    }
+    let trimmedFact = false;
+    const factIdx = expected - 1;
+    if (out.length === expected && typeof out[factIdx] === 'string' && out[factIdx].length > 140) {
+        out[factIdx] = out[factIdx].slice(0, 139) + '…';
+        trimmedFact = true;
+    }
+    return {fields: out, repaired, aliased, trimmedFact};
 }
 
 // A labelled, complete receipt: no inference from narrative or surrounding model prose.
@@ -184,6 +221,8 @@ export function inspectVerdict(turn, record, local = false) {
                 const normalized = normalizeLocalJudgeFields(kind, fields);
                 fields = normalized.fields;
                 if (normalized.repaired) notes.push('第 ' + (i+1) + ' 行独立裁判多出分栏，已归并多余栏位后核对。');
+                if (normalized.aliased) notes.push('第 ' + (i+1) + ' 行独立裁判同义词已按标准档位核对。');
+                if (normalized.trimmedFact) notes.push('第 ' + (i+1) + ' 行目标或依据超过 140 字，已截断尾段后核对。');
             }
             const check = kind === '行' || kind === '战';
             where += '（' + kinds[kind] + (check ? '，第 '+(cursor+1)+' 颗骰' : '') + '）';

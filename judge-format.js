@@ -42,8 +42,8 @@ function reject(reason) {
 // Unwrap only the entire response. Never pick a usable line out of prose,
 // ignore an invalid sibling or infer a waiver from an empty answer.
 export function judgeRecord(record, turn, format='rows') {
-    let text = record.trim().replace(/^(?:<(think|thinking|reasoning|analysis)\b[^>]*>[\s\S]*?<\/\1\s*>\s*)+/i,'').trim();
-    if (!text || /^<(?:think|thinking|reasoning|analysis)\b/i.test(text))
+    let text = record.trim().replace(/^(?:<(think(?:_[^\s>\/]+)?|thinking|reasoning|analysis)\b[^>]*>[\s\S]*?<\/\1\s*>\s*)+/i,'').trim();
+    if (!text || /^<(?:think(?:_[^\s>\/]+)?|thinking|reasoning|analysis)\b/i.test(text))
         throw new JudgeConfigError('接口已返回，但没有最终裁定文本');
     let wrapped = false, fenced = false;
     for (let i=0;i<2;i++) {
@@ -54,7 +54,7 @@ export function judgeRecord(record, turn, format='rows') {
         break;
     }
     if (!text) reject('裁判只返回了空外框，没有裁定。');
-    if (/<\/?(?:game|think|thinking|reasoning|analysis|content|story|status_panel)\b[^>]*>|\x60{3}/i.test(text))
+    if (/<\/?(?:game|think(?:_[^\s>\/]+)?|thinking|reasoning|analysis|content|story|status_panel)\b[^>]*>|\x60{3}/i.test(text))
         reject('裁判回复混入剧情或标签，未提取其中的片段。');
     if (format==='plan') {
         if (!text.startsWith('{')) reject('裁判没有返回跑团结算对象，请检查裁判模型和角色卡格式。');
@@ -65,18 +65,20 @@ export function judgeRecord(record, turn, format='rows') {
         if (!count) reject('裁判未给出裁定行，免检也需说明原因。');
         if (count>limit) reject('裁判返回 '+count+' 行，本楼最多 '+limit+' 行，未采用部分记录。');
     }
+    const stripListPrefix = row => row.replace(/^(?:[-*•]\s+|\d+[.、)）]\s*)/u, '').trim();
     if (text.startsWith('{') || text.startsWith('[')) {
         let result;
         try { result=JSON.parse(text); } catch { reject('裁判返回的 JSON 不完整或格式有误。'); }
         if (!Array.isArray(result?.rows) || Object.keys(result).length!==1)
             reject('裁判未按约定返回单一 rows 裁定列表。');
-        if (!result.rows.length) return '略|独立裁判判定本楼无需检定';
         checkCount(result.rows.length);
         if (result.rows.some(row=>typeof row!=='string' || !row.trim() || /[\r\n；;]/.test(row)))
             reject('裁定列表每项须为一条完整的文字记录。');
-        text=result.rows.join('\n');
+        text=result.rows.map(stripListPrefix).join('\n');
     } else {
-        checkCount(text.split(/[；;\n]+/).filter(row=>row.trim()).length);
+        const lines = text.split(/[；;\n]+/).map(row => stripListPrefix(row.trim())).filter(Boolean);
+        checkCount(lines.length);
+        text = lines.join('\n');
     }
     if (wrapped && !/[|｜]/.test(text)) reject('裁判返回了游戏正文，没有可核对的裁定行。');
     return text;

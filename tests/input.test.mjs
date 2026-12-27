@@ -190,7 +190,7 @@ test('a dedicated judge validates final text parts and does not accept hidden re
             const wire=JSON.parse(options.body);
             assert.equal(path,'/api/backends/chat-completions/generate');
             assert.equal(wire.reverse_proxy,'https://dice.invalid/v1');
-            assert.equal(wire.max_completion_tokens,1024);
+            assert.equal(wire.max_completion_tokens,4096);
             assert.equal(wire.max_tokens,undefined);
             assert.match(wire.messages[0].content,/【公平骰·独立裁判】/);
             assert.doesNotMatch(wire.messages[0].content,/d100=|<!--FD-|依主预设/);

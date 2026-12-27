@@ -43,7 +43,7 @@ export async function judgeFloor(ctx, cfg, turn, omittedNotes, signal, log) {
     const c = ctx.getCharacterCardFields?.() ?? {};
     const data = ctx.characters?.[ctx.characterId]?.data ?? {};
     const fields = [['玩家',c.persona],['角色',c.description || data.description],['性格',c.personality || data.personality],['场景',c.scenario || data.scenario]];
-    const card = fields.map(([name, value]) => [name, excerpt(value, 420)]).filter(([,value]) => value).map(pair => pair.join('：'));
+    const card = fields.map(([name, value]) => [name, excerpt(value, name === '角色' ? 900 : 420)]).filter(([,value]) => value).map(pair => pair.join('：'));
     const lastUser = ctx.chat.findLastIndex(m => m.is_user);
     const recent = (lastUser < 0 ? ctx.chat : ctx.chat.slice(0,lastUser + 1)).filter(m => !m.is_system && typeof m.mes === 'string').slice(-5);
     const history = recent.map((m,i) => {
@@ -52,17 +52,37 @@ export async function judgeFloor(ctx, cfg, turn, omittedNotes, signal, log) {
     });
     const messages = judgeMessages(judgePrompt(turn, omittedNotes), [...card, ...history].join('\n'));
     const maxTokens = Math.max(JUDGE_TOKEN_LIMIT, 256 + 64 * floorDice(turn).length);
-    let result;
-    if (cfg.judgeRoute === 'main') result = await mainJudge(ctx,messages,signal,maxTokens,turn);
-    else if (cfg.judgeRoute === 'custom') result = await customJudge(ctx,cfg,messages,signal,maxTokens,turn);
-    else if (cfg.judgeRoute === 'profile') result = await profileRequest(ctx,cfg.judgeProfileId,messages,signal,maxTokens,turn);
-    else throw Error('所选酒馆连接不可用');
-    const record = judgeRecord(judgeText(typeof result === 'string' ? result : result?.content),turn);
-    const review = inspectVerdict(turn,record,true);
-    for (const note of review.notes) log?.(note);
-    if (!review.verdict) {
-        for (const line of review.checked ?? []) log?.('此项已核对，整楼尚未锁定：' + line);
-        throw new JudgeConfigError('本楼未锁定。' + review.problem);
+    async function callJudge(reqMessages) {
+        if (cfg.judgeRoute === 'main') return await mainJudge(ctx,reqMessages,signal,maxTokens,turn);
+        if (cfg.judgeRoute === 'custom') return await customJudge(ctx,cfg,reqMessages,signal,maxTokens,turn);
+        if (cfg.judgeRoute === 'profile') return await profileRequest(ctx,cfg.judgeProfileId,reqMessages,signal,maxTokens,turn);
+        throw Error('所选酒馆连接不可用');
     }
-    return review.verdict;
+    const maxFormatRetries = Number.isInteger(cfg.judgeFormatRetries) && cfg.judgeFormatRetries >= 0 ? cfg.judgeFormatRetries : 1;
+    let currentMessages = messages;
+    for (let attempt = 0; ; attempt++) {
+        const result = await callJudge(currentMessages);
+        const rawText = judgeText(typeof result === 'string' ? result : result?.content);
+        let failure = null;
+        try {
+            const record = judgeRecord(rawText, turn);
+            const review = inspectVerdict(turn, record, true);
+            for (const note of review.notes) log?.(note);
+            if (review.verdict) return review.verdict;
+            for (const line of review.checked ?? []) log?.('此项已核对，整楼尚未锁定：' + line);
+            failure = new JudgeConfigError('本楼未锁定。' + review.problem);
+        } catch (err) {
+            if (!(err instanceof JudgeConfigError)) throw err;
+            failure = err;
+        }
+        if (attempt >= maxFormatRetries || signal?.aborted || /长度上限|鉴权|限流|不存在|拒答|内容过滤|接口未返回 JSON|返回 HTTP/.test(failure.message)) throw failure;
+        log?.('独立裁判返回格式未通过核验（' + failure.message + '），自动打回重判 1 次。');
+        const correction = '上一条裁定格式未通过核验：' + failure.message +
+            ' 请严格核对本楼所有有悬念的行动及角色场外行动（严禁漏检、严禁返回空数组 [] 或剧情正文），只输出合规裁定：行5栏（行|难度|临场|*|目标／依据）、战7栏（战|世界|强弱|临场|敌人数|*|目标／依据）；确无任何悬念时写：略|具体原因。';
+        currentMessages = [
+            ...messages,
+            {role:'assistant', content:rawText.trim() || '{"rows":[]}'},
+            {role:'user', content:correction},
+        ];
+    }
 }
