@@ -90,12 +90,14 @@ test('a ten-die floor rejects a 25th row even when the extra conditions spend no
 test('a valid retry after a bad wrapper preserves the original roll without accepting incomplete JSON', async t=>{
     const {calls,judge,turn}=fixture(t);
     await assert.rejects(judge(game(story)),/游戏正文/);
-    for(const record of [rows(),rows(''),rows(line+'\n'+line),rows(null),rows(line).slice(0,-1),
+    for(const record of [rows(''),rows(line+'\n'+line),rows(null),rows(line).slice(0,-1),
         JSON.stringify({rows:[line],game:story}),game(line)+game(line),'<game>'+line]){
         await assert.rejects(judge(record),JudgeConfigError);
     }
-    assert.equal(calls.length,9);
+    assert.equal(calls.length,8);
     assert.equal(turn.die,37);
+    const empty=await judge(rows());
+    assert.match(empty[0],/本轮无需判定/);
     const verdict=await judge(game(fence(rows(line))));
     assert.match(verdict[0],/37 ≤ 50，成功/);
     assert.equal(calls.length,10);

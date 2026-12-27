@@ -5,7 +5,7 @@ export class JudgeConfigError extends Error {}
 export function sceneText(value) {
     return String(value ?? '')
         .replace(/<!--[\s\S]*?(?:-->|$)/g,' ')
-        .replace(/<(think|thinking|reasoning|analysis|status_panel|updatevariable|script|style|output_format|system|instructions?)\b[^>]*>[\s\S]*?(?:<\/\1\s*>|$)/gi,' ')
+        .replace(/<(think(?:_[^\s>\/]+)?|thinking|reasoning|analysis|status_panel|updatevariable|script|style|output_format|system|instructions?)\b[^>]*>[\s\S]*?(?:<\/\1\s*>|$)/gi,' ')
         .replace(/<\/?(?:game|content|story|narrative|response|main|html|body|div|span|summary|details|p|br|statusplaceholder)\b[^>]*>/gi,' ')
         .replace(/[ \t]+/g,' ').trim();
 }
@@ -28,7 +28,7 @@ export function structuredJudge(messages, turn, format) {
         required:['rows'], additionalProperties:false,
     };
     const instruction = plan ? '只回结算 JSON 对象。' :
-        '只回 JSON 对象，仅含 rows 字符串数组，每项一条上述格式的裁定，不写标题或序号。';
+        '只回 JSON 对象，仅含 rows 非空字符串数组（至少1条，禁止返回空数组 []）；每项一条上述格式的裁定，不写标题或序号；若本楼无需掷骰，必须返回 {"rows":["略|无悬念原因"]}。';
     return {
         messages:messages.map((m,i)=>i===0 && m.role==='system'?{...m,content:m.content+'\n'+instruction}:m),
         json_schema:{name:plan?'dice_plan':'dice_rows',value,strict:true},
@@ -70,6 +70,7 @@ export function judgeRecord(record, turn, format='rows') {
         try { result=JSON.parse(text); } catch { reject('裁判返回的 JSON 不完整或格式有误。'); }
         if (!Array.isArray(result?.rows) || Object.keys(result).length!==1)
             reject('裁判未按约定返回单一 rows 裁定列表。');
+        if (!result.rows.length) return '略|独立裁判判定本楼无需检定';
         checkCount(result.rows.length);
         if (result.rows.some(row=>typeof row!=='string' || !row.trim() || /[\r\n；;]/.test(row)))
             reject('裁定列表每项须为一条完整的文字记录。');
