@@ -39,18 +39,57 @@ function excerpt(value, limit) {
     return text.slice(0,head) + '…' + text.slice(-(limit-head-1));
 }
 
+function stateSnapshot(ctx, recent) {
+    let stat = null;
+    for (let i = recent.length - 1; i >= 0; i--) {
+        const m = recent[i];
+        if (!Array.isArray(m?.variables) || !m.variables.length) continue;
+        const idx = Number.isInteger(m.swipe_id) && m.swipe_id >= 0 && m.swipe_id < m.variables.length ? m.swipe_id : 0;
+        const candidate = m.variables[idx]?.stat_data ?? m.variables[0]?.stat_data;
+        if (candidate && typeof candidate === 'object' && !Array.isArray(candidate)) { stat = candidate; break; }
+    }
+    if (!stat) {
+        const fallback = ctx?.chatMetadata?.variables?.stat_data;
+        if (fallback && typeof fallback === 'object' && !Array.isArray(fallback)) stat = fallback;
+    }
+    if (!stat) return '';
+    const parts = [];
+    const pushEntry = (k, v) => {
+        if (v === null || v === undefined || v === '' || k.startsWith('$')) return;
+        if (typeof v === 'string' || typeof v === 'number' || typeof v === 'boolean') {
+            parts.push(k + ':' + String(v).replace(/\s+/g, ' ').trim());
+        } else if (Array.isArray(v)) {
+            const flat = v.filter(x => typeof x === 'string' || typeof x === 'number').map(x => String(x).trim()).filter(Boolean);
+            if (flat.length) parts.push(k + ':' + flat.slice(0, 6).join('；'));
+        }
+    };
+    const base = stat['基础状态'] ?? stat['状态'] ?? stat.status ?? stat.state;
+    if (base && typeof base === 'object' && !Array.isArray(base)) {
+        for (const [k, v] of Object.entries(base)) pushEntry(k, v);
+    } else {
+        for (const [k, v] of Object.entries(stat)) {
+            if (typeof v === 'string' || typeof v === 'number' || typeof v === 'boolean') pushEntry(k, v);
+            else if (Array.isArray(v) && /装备|伤势|状态|道具|buff|debuff/i.test(k)) pushEntry(k, v);
+        }
+    }
+    if (!parts.length) return '';
+    const text = parts.join('｜');
+    return '当前状态：' + (text.length > 460 ? text.slice(0, 459) + '…' : text);
+}
+
 export async function judgeFloor(ctx, cfg, turn, omittedNotes, signal, log) {
     const c = ctx.getCharacterCardFields?.() ?? {};
     const data = ctx.characters?.[ctx.characterId]?.data ?? {};
     const fields = [['玩家',c.persona],['角色',c.description || data.description],['性格',c.personality || data.personality],['场景',c.scenario || data.scenario]];
-    const card = fields.map(([name, value]) => [name, excerpt(value, name === '角色' ? 900 : 420)]).filter(([,value]) => value).map(pair => pair.join('：'));
+    const card = fields.map(([name, value]) => [name, excerpt(value, name === '角色' ? 1400 : 600)]).filter(([,value]) => value).map(pair => pair.join('：'));
     const lastUser = ctx.chat.findLastIndex(m => m.is_user);
     const recent = (lastUser < 0 ? ctx.chat : ctx.chat.slice(0,lastUser + 1)).filter(m => !m.is_system && typeof m.mes === 'string').slice(-5);
+    const liveState = stateSnapshot(ctx, recent);
     const history = recent.map((m,i) => {
-        const limit = i === recent.length - 1 ? 1400 : i === recent.length - 2 ? 640 : 240;
+        const limit = i === recent.length - 1 ? 1400 : i === recent.length - 2 ? 1200 : 360;
         return excerpt(m.name || (m.is_user ? '玩家' : '角色'),40) + '：' + excerpt(m.mes,limit);
     });
-    const messages = judgeMessages(judgePrompt(turn, omittedNotes), [...card, ...history].join('\n'));
+    const messages = judgeMessages(judgePrompt(turn, omittedNotes), [...card, ...(liveState ? [liveState] : []), ...history].join('\n'));
     const maxTokens = Math.max(JUDGE_TOKEN_LIMIT, 256 + 64 * floorDice(turn).length);
     async function callJudge(reqMessages) {
         if (cfg.judgeRoute === 'main') return await mainJudge(ctx,reqMessages,signal,maxTokens,turn);

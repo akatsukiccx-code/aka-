@@ -6,9 +6,10 @@ export function sceneText(value) {
     return String(value ?? '')
         .replace(/<!--\s*(<\/(?:think(?:_[^\s>\/]+)?|thinking|reasoning|analysis)\s*>)\s*-->/gi,'$1')
         .replace(/<!--[\s\S]*?(?:-->|$)/g,' ')
-        .replace(/<(think(?:_[^\s>\/]+)?|thinking|reasoning|analysis|status_panel|updatevariable|script|style|output_format|system|instructions?)\b[^>]*>[\s\S]*?(?:<\/\1\s*>|$)/gi,' ')
+        .replace(/<(think(?:_[^\s>\/]+)?|thinking|reasoning|analysis|status_panel|updatevariable|script|style|output_format|system|instructions?|options|comment|mise-en-scene|gm变量)(?=[\s>/]|$)[^>]*>[\s\S]*?(?:<\/\1\s*>|$)/gi,' ')
+        .replace(/```(?:html|css|js|javascript|chat)\b[\s\S]*?(?:```|$)/gi,' ')
         .replace(/<\/(?:think(?:_[^\s>\/]+)?|thinking|reasoning|analysis)\s*>/gi,' ')
-        .replace(/<\/?(?:game|content|story|narrative|response|main|html|body|div|span|summary|details|p|br|statusplaceholder)\b[^>]*>/gi,' ')
+        .replace(/<\/?(?:game|content|story|narrative|response|main|html|body|div|span|summary|details|p|br|statusplaceholder(?:impl)?)\b[^>]*>/gi,' ')
         .replace(/[ \t]+/g,' ').trim();
 }
 

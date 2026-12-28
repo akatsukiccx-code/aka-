@@ -1,6 +1,6 @@
-import { auditText, briefVerdict, checkInstructions, checkVerdict, floorDice, quoted, RecordIssue } from './scene-check.js';
+import { auditText, briefVerdict, checkInstructions, checkVerdict, failureGap, floorDice, maxFailureGap, quoted, RecordIssue } from './scene-check.js';
 
-const floorOutcomeRule = '逐项目标成功须达成，失败不得变相达成，同楼不得抵消；续写沿用，挽回等下条玩家消息。篇幅、文风、格式与其余剧情依主预设，正文隐藏检定。';
+const floorOutcomeRule = '逐项目标成功须达成，失败不得变相达成，同楼不得抵消；成败原因须严格基于前文既定事实、伤势装备与动作本身，严禁根据骰点凭空刷出新埋伏、隐藏道具、天降援军或改写既有场景物理；续写沿用，挽回等下条玩家消息。篇幅、文风、格式与其余剧情依主预设，正文隐藏检定。';
 
 // In an exponential race the smallest clock wins with probability w_i / sum(w).
 // Scaling a clock by 1/factor implements the new weight using the same random draw.
@@ -37,7 +37,8 @@ export function judgePrompt(turn, omittedNotes) {
         '【公平骰·独立裁判】最多' + floorDice(turn).length + '骰。' + sceneRules,
         '只列条件，每项一行：行|难度|临场|*|目标／依据；战|世界|强弱|临场|敌人数|*|目标／依据；略|事实 或 缓|事实。',
         '严格按栏数输出：行5栏、战7栏、事/人4栏、略/缓2栏；目标与依据合并在最后一栏用「／」连接，栏内禁写「|」「｜」，不要多加角色名、世界或阈值栏；无须掷骰时不可留空，必须输出「略|原因」。',
-        '有前提时在行首写 ?1成: 或 ?1败:（1指所列第1个行/战），条件未满足不耗骰。',
+        '凡武力交锋、武装突袭、带敌拦截、近身制服或遭火力围堵突围，须用「战」并如实写敌人数（依据只取前文既定事实，禁凭空编造未登场敌人或障碍）；带未愈伤势、破损装备或仓促劣势须判「不利」。',
+        '有前提时在行首写 ?1成: 或 ?1败:（1指所列第1个行/战），条件未满足不耗骰；后项依赖前项成败时（如先截停再审讯、先潜入再夺物）必须加前提，禁并列无前提双判。',
         '难度=很容易/容易/一般/困难/极难/客观不可能；世界=现实/一般/严格阶位；强弱=明显劣势/劣势/相当/优势/明显优势；临场=不利/中性/有利。目标与依据各一短语。',
     ];
     if (turn.events.items.length) lines.push('转场看时地未完事务：事|调整|*|事实 ' + describe(turn.events, omittedNotes, true));
@@ -50,7 +51,13 @@ export function storyPrompt(turn, omittedNotes) {
     if (turn.verdict?.length) {
         const verdict = '【公平骰·本楼裁定】动笔前沿用：' + turn.verdict.map(briefVerdict).join('；');
         if (!auditText(turn.verdict)) return verdict + ' 依主预设写故事。';
-        return verdict + '（点数/阈值）本楼不补判。' + floorOutcomeRule;
+        const maxGap = maxFailureGap(turn.verdict);
+        const gapRule = maxGap >= 30
+            ? '【Δ≥30硬约束】本楼已触发超阈失败（最大Δ+' + maxGap + '）：必须按角色卡/世界书对应最高档失败后果全额落盘，严禁以「非正面死战/仅受阻/撤回」为由降格圆场，严禁同楼安排第三方、援军或巧合救场抵消。'
+            : maxGap >= 21
+                ? '【Δ≥21硬约束】本楼已触发重度失败（最大Δ+' + maxGap + '）：必须按角色卡/世界书对应重度失败档位全额落盘，严禁轻描淡写圆场或借第三方同楼脱险。'
+                : '';
+        return verdict + '（点数/阈值）本楼不补判。' + floorOutcomeRule + gapRule;
     }
     const lines = [
         '【公平骰】动笔前完成本楼判定，再按主预设写正文。' + sceneRules, checkInstructions(floorDice(turn)),
@@ -65,7 +72,7 @@ export function storyPrompt(turn, omittedNotes) {
     return lines.join('\n');
 }
 
-function poolVerdict(pool, fields, resolveLocally) {
+function poolVerdict(pool, fields, resolveLocally, extraExcludes = []) {
     const [kind, changes, pick, fact] = fields;
     if (!pool?.items?.length) throw new RecordIssue('本楼没有这一类可用候选。');
     if (fields.length !== 4) throw new RecordIssue('需填写分支、调整、选中编号、依据四栏，收到 ' + fields.length + ' 栏。');
@@ -77,6 +84,9 @@ function poolVerdict(pool, fields, resolveLocally) {
         seen.add(code);
         factors.set(code, sign);
     }
+    for (const code of extraExcludes) {
+        if (factors.has(code)) factors.set(code, '!');
+    }
     const eligible = new Map();
     const adjusted = [];
     for (const item of pool.items) {
@@ -86,7 +96,17 @@ function poolVerdict(pool, fields, resolveLocally) {
     }
     const chosen = eligible.get(pool.order.find(ticket => eligible.has(ticket)));
     if (!(resolveLocally && pick === '*') && pick !== (chosen?.code ?? '0')) throw new RecordIssue('选中编号不符，记录写了' + quoted(pick) + '，按本楼权重应为 ' + (chosen?.code ?? '0') + '。');
-    return (kind === '事' ? '事件' : 'NPC 反应') + ' · ' + fact + '。' + (chosen?.name ?? '全部排除，跳过') + '。' + (adjusted.join('、') || '沿用基础权重') + '。';
+    return {
+        summary: (kind === '事' ? '事件' : 'NPC 反应') + ' · ' + fact + '。' + (chosen?.name ?? '全部排除，跳过') + '。' + (adjusted.join('、') || '沿用基础权重') + '。',
+        chosen,
+    };
+}
+
+function isRescuePoolItem(kind, item) {
+    if (!item) return false;
+    if (kind === '事') return item.id === 'chance' || /机遇|转机|救场|援军/u.test(item.name);
+    if (kind === '人') return item.id === 'help' || /帮助|援手|相助|施救/u.test(item.name);
+    return false;
 }
 
 const skipExtras = /^事\s*[／/]\s*人(?:按剧情自然推进)?(?:略过|跳过)[。.]?$/u;
@@ -195,8 +215,9 @@ function validFact(fact) {
 }
 
 export function inspectVerdict(turn, record, local = false) {
-    const dice = floorDice(turn), summaries = [], notes = [], seen = new Set(), planned = [];
+    const dice = floorDice(turn), summaries = [], notes = [], seen = new Set(), planned = [], poolEntries = [];
     let cursor = 0, where = '', extrasSkipped = false;
+    let maxFailDelta = 0;
     try {
         if (typeof record !== 'string' || !record.trim()) throw new RecordIssue('裁定记录为空。');
         if (record.length > 1400 + (dice.length-1)*220) throw new RecordIssue('裁定记录过长。');
@@ -242,6 +263,8 @@ export function inspectVerdict(turn, record, local = false) {
                 const summary = checkVerdict(fields,dice[cursor],local,cursor+1);
                 cursor++;
                 summaries.push(summary);
+                const gap = failureGap(summary);
+                if (gap > maxFailDelta) maxFailDelta = gap;
                 if (local) planned.push(summary.endsWith('，成功。') ? '成' : '败');
                 if (/通过$/.test(fields[count-2])) notes.push('第 '+(i+1)+' 行结果栏为'+quoted(fields[count-2])+'，已按「'+(summary.endsWith('，成功。')?'成功':'失败')+'」核对。');
                 if (receipt || /\d/.test(fields[kind === '战' ? 2 : 1]+fields[kind === '战' ? 3 : 2]) || /d100/i.test(fields[count-2]))
@@ -253,7 +276,10 @@ export function inspectVerdict(turn, record, local = false) {
                     if (extrasSkipped) throw new RecordIssue('同时记录了跳过和选中该分支。');
                     if (fields.length === 4) validFact(fields[3]);
                     fields[0] = kind;
-                    summaries.push(poolVerdict(kind === '事' ? turn.events : turn.reactions,fields,local));
+                    const pool = kind === '事' ? turn.events : turn.reactions;
+                    const resolved = poolVerdict(pool,fields,local);
+                    if (local) poolEntries.push({index:summaries.length, kind, pool, fields:[...fields], chosen:resolved.chosen});
+                    summaries.push(resolved.summary);
                 } else {
                     if (fields.length !== 2) throw new RecordIssue('应填写分支和事实两栏，收到 '+fields.length+' 栏。');
                     if (kind === '略' && rows.some(s => s!==raw && !skipExtras.test(s))) throw new RecordIssue('整楼「略过」与其他裁定并存。');
@@ -265,6 +291,15 @@ export function inspectVerdict(turn, record, local = false) {
         }
         where = '';
         if (!summaries.length) throw new RecordIssue('只说明跳过了附加分支，缺少本楼行动或无需判定记录。');
+        if (local && maxFailDelta >= 21 && poolEntries.length) {
+            for (const entry of poolEntries) {
+                if (!isRescuePoolItem(entry.kind, entry.chosen)) continue;
+                const blocked = entry.pool.items.filter(item => isRescuePoolItem(entry.kind, item)).map(item => item.code);
+                const rerolled = poolVerdict(entry.pool, entry.fields, true, blocked);
+                summaries[entry.index] = rerolled.summary;
+                notes.push('本楼存在高差值失败（Δ+' + maxFailDelta + '），已自动排除「' + entry.chosen.name + '」以防同楼抵消失败后果。');
+            }
+        }
         if (extrasSkipped) notes.push('事件与 NPC 反应已略过，不占骰。');
         return {verdict:summaries,notes};
     } catch (e) {
@@ -362,4 +397,3 @@ export function inspectReply(turn, message, item, type) {
     }
     return primary || {verdict:null,notes:[],problem:'本次回复未附可识别的本楼裁定，也没有可用于确认的新检定说明。'};
 }
-

@@ -159,3 +159,38 @@ test('commented closing think tags do not swallow story or npc_life and stray cl
     assert.equal(loneCleaned, '正常正文 后续正文');
     assert.doesNotMatch(loneCleaned, /<\/?think/i);
 });
+
+test('sceneText strips non-narrative auxiliary blocks and judgeFloor injects live stat_data snapshot', async t => {
+    const { sceneText } = await import('../judge-format.js');
+    const noisy = '<game>白灵右肩带伤。</game><options><option>选项1</option></options><comment>弹幕</comment><mise-en-scene>镜头说明</mise-en-scene><GM变量>{"日期":"2026-9-26"}</GM变量><npc_life>桃华｜蹲守</npc_life>```chat\n微信气泡\n```<StatusPlaceHolderImpl/>';
+    const cleaned = sceneText(noisy);
+    assert.ok(cleaned.includes('白灵右肩带伤。'));
+    assert.ok(cleaned.includes('桃华｜蹲守'));
+    assert.doesNotMatch(cleaned, /选项1|弹幕|镜头说明|GM变量|微信气泡|StatusPlaceHolderImpl/i);
+
+    const ctx = {
+        extensionSettings:{}, getRequestHeaders:()=>({}),
+        getCharacterCardFields:()=>({description:'猫女老师'}),
+        chat:[
+            {
+                is_user:false, name:'cat', mes:noisy, swipe_id:0,
+                variables:[{stat_data:{基础状态:{时段:'周六晚（22:26）', 白灵状态:'右肩疑似骨裂失血', 装备与伤势:['T1猫衣报废','右肩渗血']}}}],
+            },
+            {is_user:true, name:'User', mes:'开车撞门突围'},
+        ],
+    };
+    const cfg = {judgeRoute:'custom', judgeAddress:'https://api.openai.com/v1', judgeModel:'gpt-4o-mini'};
+    const turn = {token:'snap01', die:95, dice:[95], events:{items:[], order:[]}, reactions:{items:[], order:[]}};
+    const calls = [];
+    const saved = globalThis.fetch;
+    globalThis.fetch = async (_path, options) => {
+        calls.push(JSON.parse(options.body));
+        return Response.json({choices:[{finish_reason:'stop', message:{content:'行|一般|不利|*|驾车撞门突围／白灵重伤'}}]});
+    };
+    t.after(()=>{ globalThis.fetch = saved; });
+    const verdict = await judgeFloor(ctx, cfg, turn, new Set(), new AbortController().signal);
+    assert.match(verdict[0], /95 > 35，失败/);
+    const material = calls[0].messages[1].content;
+    assert.match(material, /当前状态：时段:周六晚（22:26）｜白灵状态:右肩疑似骨裂失血｜装备与伤势:T1猫衣报废；右肩渗血/);
+    assert.doesNotMatch(material, /选项1|镜头说明|微信气泡/);
+});

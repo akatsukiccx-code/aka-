@@ -212,3 +212,50 @@ test('independent judge tolerates extra pipe columns caused by split goal/reason
     assert.equal(invalid.verdict,null);
     assert.match(invalid.problem,/需要 5 栏，收到 6 栏/);
 });
+
+test('high-delta failures expose Δ, attach hard consequence constraints, and block same-floor rescue branches', () => {
+    const events = {
+        items: [
+            {code:'E1', id:'chance', name:'偶然机遇', note:'', weight:2},
+            {code:'E2', id:'continue', name:'延续当前情境', note:'', weight:65},
+        ],
+        order: ['+E1','E1','-E1','+E2','E2','-E2'],
+    };
+    const reactions = {
+        items: [
+            {code:'N1', id:'help', name:'有理由地帮助', note:'', weight:10},
+            {code:'N2', id:'observe', name:'维持立场／观望', note:'', weight:35},
+        ],
+        order: ['+N1','N1','-N1','+N2','N2','-N2'],
+    };
+    const turn30 = {die:95, dice:[95, 20], token:'d30', events, reactions};
+    const review30 = inspectVerdict(turn30, '行|一般|有利|*|驾车撞开腐朽铁门突围／奔驰冲击老化铁门；事|0|*|逃离现场；人|0|*|追兵反应', true);
+    assert.ok(review30.verdict);
+    assert.match(review30.verdict[0], /95 > 65，失败/);
+    assert.match(review30.verdict[1], /延续当前情境/);
+    assert.match(review30.verdict[2], /维持立场／观望/);
+    assert.ok(review30.notes.some(n => n.includes('Δ+30') && n.includes('偶然机遇')));
+    assert.ok(review30.notes.some(n => n.includes('Δ+30') && n.includes('有理由地帮助')));
+    const prompt30 = storyPrompt({...turn30, verdict:review30.verdict});
+    assert.match(prompt30, /95\/65 失败\(Δ\+30\)/);
+    assert.match(prompt30, /【Δ≥30硬约束】/);
+    assert.match(prompt30, /严禁根据骰点凭空刷出新埋伏/);
+
+    const turn21 = {die:58, dice:[58], token:'d21', events, reactions};
+    const review21 = inspectVerdict(turn21, '战|一般|劣势|不利|3|*|强冲冷库／带伤面对多敌', true);
+    assert.ok(review21.verdict);
+    const prompt21 = storyPrompt({...turn21, verdict:review21.verdict});
+    assert.match(prompt21, /失败\(Δ\+57\)|失败\(Δ\+\d+\)/);
+    assert.match(prompt21, /【Δ≥30硬约束】/);
+
+    const turnMid = {die:75, dice:[75], token:'d25', events, reactions};
+    const reviewMid = inspectVerdict(turnMid, '行|一般|中性|*|潜入据点／光线昏暗', true);
+    const promptMid = storyPrompt({...turnMid, verdict:reviewMid.verdict});
+    assert.match(promptMid, /75\/50 失败\(Δ\+25\)/);
+    assert.match(promptMid, /【Δ≥21硬约束】/);
+
+    const turnSmall = {die:60, dice:[60], token:'d10', events, reactions};
+    const reviewSmall = inspectVerdict(turnSmall, '行|一般|中性|*|套话试探／闲谈；事|0|*|现场继续', true);
+    assert.match(reviewSmall.verdict[1], /偶然机遇/);
+    assert.doesNotMatch(storyPrompt({...turnSmall, verdict:reviewSmall.verdict}), /【Δ≥/);
+});

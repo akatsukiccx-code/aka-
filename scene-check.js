@@ -28,10 +28,25 @@ export function auditText(verdict) {
         .map(c => c.kind + ' · ' + compareRoll(c.die,c.chance)).join('\n');
 }
 
+export function failureGap(line) {
+    const c = savedCheck(line);
+    return c && c.outcome === '失败' ? c.die - c.chance : 0;
+}
+
+export function maxFailureGap(verdict) {
+    let max = 0;
+    for (const line of verdict ?? []) {
+        const gap = failureGap(line);
+        if (gap > max) max = gap;
+    }
+    return max;
+}
+
 export function briefVerdict(line) {
     const c = savedCheck(line);
     if (!c) return line;
-    return c.kind + '·' + c.goal + ' ' + c.die + '/' + c.chance + ' ' + c.outcome;
+    const delta = c.outcome === '失败' ? '(Δ+' + (c.die - c.chance) + ')' : '';
+    return c.kind + '·' + c.goal + ' ' + c.die + '/' + c.chance + ' ' + c.outcome + delta;
 }
 
 const difficulties = Object.fromEntries(Object.entries(DIFFICULTY).map(([key,d]) => [d.name,{key,value:d.base}]));

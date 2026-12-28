@@ -9,7 +9,7 @@ import { customKey, normalizeAddress, JudgeConfigError } from './judge-api.js';
 import { saveAudit, stringHash } from './reply-audit.js';
 import { createFloatingEntry, launcherVisible, saveLauncherVisible } from './floating-entry.js';
 
-const diceVersion = '2.6.4';
+const diceVersion = '2.6.5';
 const MODULE_KEY = 'fair_dice_winmiu_v1';
 const PROMPT_KEY = 'fair_dice_winmiu_injection_v1';
 const FLOOR_FIELD = 'fairDiceFloorV2';
